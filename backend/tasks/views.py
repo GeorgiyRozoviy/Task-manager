@@ -23,6 +23,13 @@ class TaskViewSet(viewsets.ModelViewSet):
         task.status = Task.STATUS_DONE
         task.save()
         return Response(TaskSerializer(task).data)
+    
+    @action(detail=True, methods=["post"])
+    def start(self, request, pk=None):
+        task = self.get_object()
+        task.status = Task.STATUS_IN_PROGRESS
+        task.save()
+        return Response(TaskSerializer(task).data)
 @api_view(["POST"])
 @permission_classes([permissions.AllowAny])
 def register(request):

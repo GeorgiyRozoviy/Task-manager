@@ -13,8 +13,30 @@ function App() {
   const [registerData, setRegisterData] = useState({ username: '', password: '' });
   const [showRegister, setShowRegister] = useState(false);
   const [filter, setFilter] = useState('all');
+  const [editingTask, setEditingTask] = useState(null);
+  const [editTask, setEditTask] = useState({ title: '', description: '' });
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [loginErrors, setLoginErrors] = useState({ username: '', password: '', general: '' });
+  const [registerErrors, setRegisterErrors] = useState({ username: '', password: '', general: '' });
 
-  // Настройка axios для автоматического добавления токена
+  // Функции для показа уведомлений
+  const showError = (message) => {
+    setError('');
+    setTimeout(() => {
+      setError(message);
+      setTimeout(() => setError(''), 5000);
+    }, 100);
+  };
+
+  const showSuccess = (message) => {
+    setSuccess('');
+    setTimeout(() => {
+      setSuccess(message);
+      setTimeout(() => setSuccess(''), 3000);
+    }, 100);
+  };
+
   useEffect(() => {
     const token = localStorage.getItem('access_token');
     if (token) {
@@ -51,6 +73,9 @@ function App() {
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    // Очищаем предыдущие ошибки
+    setLoginErrors({ username: '', password: '', general: '' });
+    
     try {
       const response = await axios.post(`${API_BASE_URL}/auth/token/`, {
         username: loginData.username,
@@ -64,20 +89,51 @@ function App() {
       
       setIsAuthenticated(true);
       setLoginData({ username: '', password: '' });
+      await fetchUser();
+      showSuccess('Успешный вход в систему!');
     } catch (error) {
-      alert('Ошибка входа: ' + (error.response?.data?.detail || error.message));
+      console.error('Login error:', error);
+      
+      if (error.response?.status === 401) {
+        setLoginErrors({ username: '', password: '', general: 'Неверное имя пользователя или пароль' });
+      } else if (error.response?.data?.username) {
+        setLoginErrors({ username: error.response.data.username[0], password: '', general: '' });
+      } else if (error.response?.data?.password) {
+        setLoginErrors({ username: '', password: error.response.data.password[0], general: '' });
+      } else if (error.response?.data?.non_field_errors) {
+        setLoginErrors({ username: '', password: '', general: error.response.data.non_field_errors[0] });
+      } else if (error.code === 'NETWORK_ERROR' || !error.response) {
+        setLoginErrors({ username: '', password: '', general: 'Ошибка сети. Проверьте подключение к интернету' });
+      } else {
+        setLoginErrors({ username: '', password: '', general: error.message || 'Неизвестная ошибка' });
+      }
     }
   };
 
   const handleRegister = async (e) => {
     e.preventDefault();
+    // Очищаем предыдущие ошибки
+    setRegisterErrors({ username: '', password: '', general: '' });
+    
     try {
       await axios.post(`${API_BASE_URL}/auth/register/`, registerData);
-      alert('Регистрация успешна! Теперь войдите в систему.');
+      showSuccess('Регистрация успешна! Теперь войдите в систему.');
       setRegisterData({ username: '', password: '' });
       setShowRegister(false);
     } catch (error) {
-      alert('Ошибка регистрации: ' + (error.response?.data?.username?.[0] || error.message));
+      console.error('Register error:', error);
+      
+      if (error.response?.data?.username) {
+        setRegisterErrors({ username: error.response.data.username[0], password: '', general: '' });
+      } else if (error.response?.data?.password) {
+        setRegisterErrors({ username: '', password: error.response.data.password[0], general: '' });
+      } else if (error.response?.data?.non_field_errors) {
+        setRegisterErrors({ username: '', password: '', general: error.response.data.non_field_errors[0] });
+      } else if (error.code === 'NETWORK_ERROR' || !error.response) {
+        setRegisterErrors({ username: '', password: '', general: 'Ошибка сети. Проверьте подключение к интернету' });
+      } else {
+        setRegisterErrors({ username: '', password: '', general: error.message || 'Неизвестная ошибка' });
+      }
     }
   };
 
@@ -96,8 +152,19 @@ function App() {
       await axios.post(`${API_BASE_URL}/tasks/`, newTask);
       setNewTask({ title: '', description: '' });
       fetchTasks();
+      showSuccess('Задача успешно создана!');
     } catch (error) {
-      alert('Ошибка создания задачи: ' + (error.response?.data?.detail || error.message));
+      showError('Ошибка создания задачи: ' + (error.response?.data?.detail || error.message));
+    }
+  };
+
+  const handleStartTask = async (taskId) => {
+    try {
+      await axios.post(`${API_BASE_URL}/tasks/${taskId}/start/`);
+      fetchTasks();
+      showSuccess('Задача начата!');
+    } catch (error) {
+      showError('Ошибка начала задачи: ' + (error.response?.data?.detail || error.message));
     }
   };
 
@@ -105,8 +172,9 @@ function App() {
     try {
       await axios.post(`${API_BASE_URL}/tasks/${taskId}/complete/`);
       fetchTasks();
+      showSuccess('Задача завершена!');
     } catch (error) {
-      alert('Ошибка завершения задачи: ' + (error.response?.data?.detail || error.message));
+      showError('Ошибка завершения задачи: ' + (error.response?.data?.detail || error.message));
     }
   };
 
@@ -114,9 +182,33 @@ function App() {
     try {
       await axios.delete(`${API_BASE_URL}/tasks/${taskId}/`);
       fetchTasks();
+      showSuccess('Задача удалена!');
     } catch (error) {
-      alert('Ошибка удаления задачи: ' + (error.response?.data?.detail || error.message));
+      showError('Ошибка удаления задачи: ' + (error.response?.data?.detail || error.message));
     }
+  };
+
+  const handleEditTask = (task) => {
+    setEditingTask(task.id);
+    setEditTask({ title: task.title, description: task.description });
+  };
+
+  const handleUpdateTask = async (e) => {
+    e.preventDefault();
+    try {
+      await axios.put(`${API_BASE_URL}/tasks/${editingTask}/`, editTask);
+      setEditingTask(null);
+      setEditTask({ title: '', description: '' });
+      fetchTasks();
+      showSuccess('Задача обновлена!');
+    } catch (error) {
+      showError('Ошибка обновления задачи: ' + (error.response?.data?.detail || error.message));
+    }
+  };
+
+  const handleCancelEdit = () => {
+    setEditingTask(null);
+    setEditTask({ title: '', description: '' });
   };
 
   const getStatusText = (status) => {
@@ -145,25 +237,43 @@ function App() {
           <div className="auth-form">
             <h2>Вход</h2>
             <form onSubmit={handleLogin}>
-              <input
-                type="text"
-                placeholder="Имя пользователя"
-                value={loginData.username}
-                onChange={(e) => setLoginData({...loginData, username: e.target.value})}
-                required
-              />
-              <input
-                type="password"
-                placeholder="Пароль"
-                value={loginData.password}
-                onChange={(e) => setLoginData({...loginData, password: e.target.value})}
-                required
-              />
+              <div className="input-group">
+                <input
+                  type="text"
+                  placeholder="Имя пользователя"
+                  value={loginData.username}
+                  onChange={(e) => setLoginData({...loginData, username: e.target.value})}
+                  className={loginErrors.username ? 'error' : ''}
+                  required
+                />
+                {loginErrors.username && (
+                  <div className="field-error">{loginErrors.username}</div>
+                )}
+              </div>
+              <div className="input-group">
+                <input
+                  type="password"
+                  placeholder="Пароль"
+                  value={loginData.password}
+                  onChange={(e) => setLoginData({...loginData, password: e.target.value})}
+                  className={loginErrors.password ? 'error' : ''}
+                  required
+                />
+                {loginErrors.password && (
+                  <div className="field-error">{loginErrors.password}</div>
+                )}
+              </div>
+              {loginErrors.general && (
+                <div className="general-error">{loginErrors.general}</div>
+              )}
               <button type="submit">Войти</button>
             </form>
             <p>
               Нет аккаунта? 
-              <button onClick={() => setShowRegister(true)} className="link-button">
+              <button onClick={() => {
+                setShowRegister(true);
+                setLoginErrors({ username: '', password: '', general: '' });
+              }} className="link-button">
                 Зарегистрироваться
               </button>
             </p>
@@ -172,25 +282,43 @@ function App() {
           <div className="auth-form">
             <h2>Регистрация</h2>
             <form onSubmit={handleRegister}>
-              <input
-                type="text"
-                placeholder="Имя пользователя"
-                value={registerData.username}
-                onChange={(e) => setRegisterData({...registerData, username: e.target.value})}
-                required
-              />
-              <input
-                type="password"
-                placeholder="Пароль"
-                value={registerData.password}
-                onChange={(e) => setRegisterData({...registerData, password: e.target.value})}
-                required
-              />
+              <div className="input-group">
+                <input
+                  type="text"
+                  placeholder="Имя пользователя"
+                  value={registerData.username}
+                  onChange={(e) => setRegisterData({...registerData, username: e.target.value})}
+                  className={registerErrors.username ? 'error' : ''}
+                  required
+                />
+                {registerErrors.username && (
+                  <div className="field-error">{registerErrors.username}</div>
+                )}
+              </div>
+              <div className="input-group">
+                <input
+                  type="password"
+                  placeholder="Пароль"
+                  value={registerData.password}
+                  onChange={(e) => setRegisterData({...registerData, password: e.target.value})}
+                  className={registerErrors.password ? 'error' : ''}
+                  required
+                />
+                {registerErrors.password && (
+                  <div className="field-error">{registerErrors.password}</div>
+                )}
+              </div>
+              {registerErrors.general && (
+                <div className="general-error">{registerErrors.general}</div>
+              )}
               <button type="submit">Зарегистрироваться</button>
             </form>
             <p>
               Уже есть аккаунт? 
-              <button onClick={() => setShowRegister(false)} className="link-button">
+              <button onClick={() => {
+                setShowRegister(false);
+                setRegisterErrors({ username: '', password: '', general: '' });
+              }} className="link-button">
                 Войти
               </button>
             </p>
@@ -202,6 +330,18 @@ function App() {
 
   return (
     <div className="app">
+      {error && (
+        <div className="notification error">
+          <span>{error}</span>
+          <button onClick={() => setError('')} className="close-btn">&times;</button>
+        </div>
+      )}
+      {success && (
+        <div className="notification success">
+          <span>{success}</span>
+          <button onClick={() => setSuccess('')} className="close-btn">&times;</button>
+        </div>
+      )}
       <header className="app-header">
         <h1>Мои задачи</h1>
         <div className="user-info">
@@ -242,11 +382,17 @@ function App() {
         <form onSubmit={handleCreateTask}>
           <input
             type="text"
-            placeholder="Название задачи"
+            placeholder="Название задачи (максимум 100 символов)"
             value={newTask.title}
             onChange={(e) => setNewTask({...newTask, title: e.target.value})}
+            maxLength={100}
             required
           />
+          {newTask.title.length > 80 && (
+            <div className="char-count warning">
+              Осталось символов: {100 - newTask.title.length}
+            </div>
+          )}
           <textarea
             placeholder="Описание задачи"
             value={newTask.description}
@@ -264,36 +410,89 @@ function App() {
           <div className="tasks">
             {tasks.map(task => (
               <div key={task.id} className="task-card">
-                <div className="task-header">
-                  <h4>{task.title}</h4>
-                  <span className={`status ${getStatusClass(task.status)}`}>
-                    {getStatusText(task.status)}
-                  </span>
-                </div>
-                {task.description && (
-                  <p className="task-description">{task.description}</p>
-                )}
-                <div className="task-footer">
-                  <span className="task-date">
-                    {new Date(task.created_at).toLocaleDateString('ru-RU')}
-                  </span>
-                  <div className="task-actions">
-                    {task.status !== 'done' && (
-                      <button 
-                        onClick={() => handleCompleteTask(task.id)}
-                        className="complete-btn"
-                      >
-                        Завершить
-                      </button>
+                {editingTask === task.id ? (
+                  <form onSubmit={handleUpdateTask} className="edit-form">
+                    <input
+                      type="text"
+                      placeholder="Название задачи (максимум 100 символов)"
+                      value={editTask.title}
+                      onChange={(e) => setEditTask({...editTask, title: e.target.value})}
+                      maxLength={100}
+                      required
+                    />
+                    {editTask.title.length > 80 && (
+                      <div className="char-count warning">
+                        Осталось символов: {100 - editTask.title.length}
+                      </div>
                     )}
-                    <button 
-                      onClick={() => handleDeleteTask(task.id)}
-                      className="delete-btn"
-                    >
-                      Удалить
-                    </button>
-                  </div>
-                </div>
+                    <textarea
+                      placeholder="Описание задачи"
+                      value={editTask.description}
+                      onChange={(e) => setEditTask({...editTask, description: e.target.value})}
+                    />
+                    <div className="edit-actions">
+                      <button type="submit" className="save-btn">Сохранить</button>
+                      <button type="button" onClick={handleCancelEdit} className="cancel-btn">Отмена</button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div className="task-header">
+                      <h4>{task.title}</h4>
+                      <span className={`status ${getStatusClass(task.status)}`}>
+                        {getStatusText(task.status)}
+                      </span>
+                    </div>
+                    {task.description && (
+                      <p className="task-description">{task.description}</p>
+                    )}
+                    <div className="task-footer">
+                      <span className="task-date">
+                        {new Date(task.created_at).toLocaleDateString('ru-RU')}
+                      </span>
+                      <div className="task-actions">
+                        {task.status === 'new' && (
+                          <>
+                            <button 
+                              onClick={() => handleStartTask(task.id)}
+                              className="start-btn"
+                            >
+                              Начать
+                            </button>
+                            <button 
+                              onClick={() => handleEditTask(task)}
+                              className="edit-btn"
+                            >
+                              Редактировать
+                            </button>
+                          </>
+                        )}
+                        {task.status === 'in_progress' && (
+                          <>
+                            <button 
+                              onClick={() => handleCompleteTask(task.id)}
+                              className="complete-btn"
+                            >
+                              Завершить
+                            </button>
+                            <button 
+                              onClick={() => handleEditTask(task)}
+                              className="edit-btn"
+                            >
+                              Редактировать
+                            </button>
+                          </>
+                        )}
+                        <button 
+                          onClick={() => handleDeleteTask(task.id)}
+                          className="delete-btn"
+                        >
+                          Удалить
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             ))}
           </div>
